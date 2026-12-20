@@ -1,0 +1,17 @@
+{
+  "name": "Grandvalira Rutas",
+  "short_name": "GV Rutas",
+  "description": "Mapa, posición y rutas por pistas y remontes de Grandvalira, con WC, restaurantes y asistencia médica.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0b3d6b",
+  "theme_color": "#0b3d6b",
+  "lang": "es",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#0b3d6b">
+<title>Grandvalira Rutas</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="vendor/leaflet/leaflet.css">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div id="map"></div>
+
+<div id="topbar">
+  <button id="statusChip" class="chip" title="Actualizar estado de pistas y remontes">
+    <span id="statusDot" class="dot unknown"></span><span id="statusText">Estado: sin datos</span>
+  </button>
+  <button id="profileChip" class="chip strong" title="Cambiar nivel">Grupo · hasta rojas</button>
+</div>
+
+<div id="fabs">
+  <button id="btnLocate" class="fab" title="Mi posición" aria-label="Mi posición">
+    <svg viewBox="0 0 24 24" width="26" height="26"><circle cx="12" cy="12" r="4" fill="currentColor"/><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 1v4M12 19v4M1 12h4M19 12h4" stroke="currentColor" stroke-width="2"/></svg>
+  </button>
+</div>
+
+<section id="sheet" class="collapsed">
+  <div id="handle"><span></span></div>
+  <div id="whereami">Buscando tu posición…</div>
+  <nav id="tabs">
+    <button data-tab="go" class="active">Ir a</button>
+    <button data-tab="services">Servicios</button>
+    <button data-tab="status">Estado</button>
+    <button data-tab="settings">Ajustes</button>
+  </nav>
+
+  <div class="tab" id="tab-go">
+    <div id="fromLine"></div>
+    <input id="search" type="search" placeholder="¿A dónde vamos? Remonte, pista, restaurante…" autocomplete="off">
+    <div id="searchResults" class="list"></div>
+    <div id="routeBox"></div>
+  </div>
+
+  <div class="tab hidden" id="tab-services">
+    <div class="seg" id="svcFilter">
+      <button data-t="wc" class="active">🚻 WC</button>
+      <button data-t="food">🍴 Comer</button>
+      <button data-t="aid">✚ Asistencia</button>
+    </div>
+    <div id="svcList" class="list"></div>
+  </div>
+
+  <div class="tab hidden" id="tab-status">
+    <div class="row"><button id="btnRefresh" class="btn">Actualizar ahora</button><span id="statusAge" class="muted"></span></div>
+    <input id="statusSearch" type="search" placeholder="Filtrar por nombre o sector…">
+    <div id="statusList" class="list"></div>
+  </div>
+
+  <div class="tab hidden" id="tab-settings">
+    <h3>Nivel para las rutas</h3>
+    <label class="opt"><input type="radio" name="profile" value="grupo" checked> <b>Grupo</b>: verdes, azules y rojas</label>
+    <label class="opt"><input type="radio" name="profile" value="expertos"> <b>Expertos</b>: también negras</label>
+    <label class="opt"><input type="checkbox" id="optCompare" checked> Con el perfil Grupo, enseñar también la ruta por negras si es más rápida (para separarse y reunirse en el destino)</label>
+    <h3>Remontes</h3>
+    <label class="opt"><input type="checkbox" id="optAvoidTK"> Evitar telesquís (TK) y cintas</label>
+    <label class="opt"><input type="checkbox" id="optLive" checked> Tener en cuenta pistas y remontes cerrados (estado en vivo)</label>
+    <label class="opt"><input type="checkbox" id="optHours" checked> Tener en cuenta el horario de cierre de los remontes</label>
+    <h3>Mis puntos</h3>
+    <div id="savedList" class="list"></div>
+    <p class="muted">Mantén pulsado el mapa para guardar un punto (el coche, el hotel…), salir desde allí o ir allí.</p>
+    <h3>Uso sin conexión</h3>
+    <p class="muted" id="offlineInfo">Pistas, remontes, servicios y rutas funcionan sin conexión. El fondo del mapa solo está disponible en las zonas que ya hayas visto con conexión: recorre la estación con wifi antes de salir.</p>
+    <p class="muted small" id="attrib"></p>
+  </div>
+</section>
+
+<div id="toast" class="hidden"></div>
+
+<script src="vendor/leaflet/leaflet.js"></script>
+<script src="router.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
