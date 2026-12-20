@@ -73,7 +73,7 @@ function initMap(data) {
     attribution: '© OpenStreetMap · Grandvalira'
   }).addTo(map);
 
-  const renderer = L.canvas({ padding: 0.3, tolerance: 8 });
+  const renderer = L.canvas({ padding: 0.3, tolerance: L.Browser.touch ? 16 : 8 }); // margen generoso para tocar con el dedo
   S.layers.areas = L.layerGroup().addTo(map);
   for (const a of data.areas) L.polygon(a.c, { renderer, stroke: false, fillColor: COLORS[a.d] || '#888', fillOpacity: 0.12, interactive: false }).addTo(S.layers.areas);
 
@@ -86,16 +86,16 @@ function initMap(data) {
       line.addTo(S.layers.pistes);
       if (el.name && el.len > 250) {
         const mid = el.c[Math.floor(el.c.length / 2)];
-        L.tooltip({ permanent: true, direction: 'center', className: 'piste-label', interactive: false })
-          .setLatLng(mid).setContent(`<span style="color:${COLORS[el.dif]}">${esc(el.name)}</span>`).addTo(S.layers.pistes);
+        tappable(L.tooltip({ permanent: true, direction: 'center', className: 'piste-label', interactive: true })
+          .setLatLng(mid).setContent(`<span style="color:${COLORS[el.dif]}">${esc(el.name)}</span>`).addTo(S.layers.pistes), el);
       }
     } else {
       L.polyline(el.c, { renderer, weight: 6, color: '#fff', opacity: 0.9, interactive: false }).addTo(S.layers.lifts);
       line = L.polyline(el.c, { renderer, weight: 3, color: '#3b2a6e' }).addTo(S.layers.lifts);
       const top = el.c[el.c.length - 1];
       L.circleMarker(top, { renderer, radius: 4, color: '#3b2a6e', fillColor: '#fff', fillOpacity: 1, weight: 2, interactive: false }).addTo(S.layers.lifts);
-      L.tooltip({ permanent: true, direction: 'center', className: 'lift-label', interactive: false })
-        .setLatLng(el.c[Math.floor(el.c.length / 2)]).setContent(esc(shortLift(el.name))).addTo(S.layers.lifts);
+      tappable(L.tooltip({ permanent: true, direction: 'center', className: 'lift-label', interactive: true })
+        .setLatLng(el.c[Math.floor(el.c.length / 2)]).setContent(esc(shortLift(el.name))).addTo(S.layers.lifts), el);
     }
     line.on('click', ev => { L.DomEvent.stop(ev); elementPopup(el, ev.latlng); });
     S.elLayers.set(el.id, line);
@@ -117,6 +117,26 @@ function initMap(data) {
   map.on('zoomend', onZoom); onZoom();
   map.on('dragstart', () => setFollow(false));
   map.on('contextmenu', ev => pointPopup(ev.latlng));
+}
+
+// Los nombres del mapa también se pueden tocar
+function tappable(tt, el) {
+  const node = tt.getElement();
+  if (node) L.DomEvent.on(node, 'click', ev => { L.DomEvent.stop(ev); elementPopup(el, tt.getLatLng()); });
+}
+
+// Todos los tramos que forman la misma pista/remonte (una pista suele estar partida en varios tramos)
+function groupOf(el) {
+  const s = S.status.get(el.id);
+  if (s) return S.graph.elements.filter(e => e.kind === el.kind && S.status.get(e.id)?.title === s.title && S.status.get(e.id)?.sector === s.sector);
+  if (el.name) return S.graph.elements.filter(e => e.kind === el.kind && e.name === el.name);
+  return [el];
+}
+function setManual(el, value) {
+  for (const e of groupOf(el)) { if (value) S.overrides[e.id] = value; else delete S.overrides[e.id]; }
+  store.set('overrides', S.overrides);
+  S.map.closePopup(); restyle(); recompute(); renderStatusList();
+  toast(value ? `${el.name || 'Pista'}: marcado ${value === 'closed' ? 'CERRADO' : 'ABIERTO'} a mano` : `${el.name || 'Pista'}: vuelve al estado oficial`);
 }
 
 function poiMarker(p) {
@@ -151,15 +171,15 @@ function elementPopup(el, latlng) {
     <div class="popup-actions">
       <button data-a="go">Ir aquí</button>
       <button class="light" data-a="from">Salir desde aquí</button>
-      <button class="light" data-a="toggle">${st === 'closed' ? 'Marcar abierto' : 'Marcar cerrado'}</button>
-      ${S.overrides[el.id] ? '<button class="light" data-a="reset">Quitar marca</button>' : ''}
+      ${isClosed(el) ? '<button class="mark-open" data-a="toggle">Marcar ABIERTO</button>' : '<button class="mark-closed" data-a="toggle">Marcar CERRADO</button>'}
+      ${S.overrides[el.id] ? '<button class="light" data-a="reset">Volver al estado oficial</button>' : ''}
     </div>`;
   const pop = L.popup().setLatLng(latlng).setContent(html).openOn(S.map);
   bindPopup(pop, {
     go: () => { S.map.closePopup(); goTo({ kind: el.kind, el, label: el.name || 'pista ' + DIF_LABEL[el.dif] }); },
     from: () => { S.map.closePopup(); setManualOrigin([latlng.lat, latlng.lng]); },
-    toggle: () => { S.overrides[el.id] = st === 'closed' ? 'opened' : 'closed'; store.set('overrides', S.overrides); S.map.closePopup(); restyle(); recompute(); },
-    reset: () => { delete S.overrides[el.id]; store.set('overrides', S.overrides); S.map.closePopup(); restyle(); recompute(); },
+    toggle: () => setManual(el, isClosed(el) ? 'opened' : 'closed'),
+    reset: () => setManual(el, null),
   });
 }
 
@@ -260,9 +280,22 @@ function renderStatusList() {
     if (it.sector !== sec) { sec = it.sector; const h = document.createElement('h3'); h.textContent = sec || 'Otros'; box.appendChild(h); }
     const els = S.graph.elements.filter(e => S.status.get(e.id)?.title === it.title && S.status.get(e.id)?.sector === it.sector);
     const ic = kind === 'lift' ? 'lift' : (els[0]?.dif || 'walk');
-    const r = item(ic, kind === 'lift' ? '⇧' : '', it.title, kind === 'lift' ? 'Remonte' : 'Pista', `<span class="badge ${it.current_status}">${STATUS_LABEL[it.current_status] || it.current_status}</span>`,
+    const man = els.length ? S.overrides[els[0].id] : null;
+    const st = man || it.current_status;
+    const badge = `<span class="badge ${st}${man ? ' manual' : ''}">${STATUS_LABEL[st] || st}${man ? ' (a mano)' : ''}</span>`;
+    let actions = '';
+    if (els.length) {
+      const closedNow = st === 'closed' || st === 'opening_foreseen';
+      actions = closedNow ? '<button class="act mark-open" data-a="open">Abrir</button>' : '<button class="act mark-closed" data-a="close">Cerrar</button>';
+      if (man) actions += '<button class="act reset" data-a="reset">Oficial</button>';
+    }
+    const r = item(ic, kind === 'lift' ? '⇧' : '', it.title, (kind === 'lift' ? 'Remonte' : 'Pista') + (els.length ? ' · tocar para verlo en el mapa' : ''), badge + actions,
       els.length ? () => { collapseSheet(); S.map.fitBounds(L.latLngBounds(els.flatMap(e => e.c)), { padding: [40, 40], maxZoom: 16 }); } : null);
     if (!els.length) r.querySelector('.t2').textContent += ' · no localizada en el mapa';
+    r.querySelectorAll('button.act').forEach(b => b.addEventListener('click', ev => {
+      ev.stopPropagation();
+      setManual(els[0], b.dataset.a === 'open' ? 'opened' : b.dataset.a === 'close' ? 'closed' : null);
+    }));
     box.appendChild(r);
   }
 }

@@ -1,5 +1,5 @@
 // Service worker: la app y los datos funcionan sin conexion; las teselas del mapa se guardan segun se ven.
-const VERSION = 'gv-v1';
+const VERSION = 'gv-v2';
 const APP = ['./', 'index.html', 'styles.css', 'app.js', 'router.js', 'data/grandvalira.json',
   'vendor/leaflet/leaflet.js', 'vendor/leaflet/leaflet.css', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
 const TILES = 'gv-tiles';
