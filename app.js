@@ -24,6 +24,8 @@ const S = {
   useHours: store.get('useHours', true),
   overrides: store.get('overrides', {}),      // elementId -> 'opened' | 'closed'
   saved: store.get('saved', []),              // [{n, lat, lon}]
+  ratings: store.get('ratings', {}),          // clave de pista -> 1..5 estrellas
+  labels: new Map(),                          // elementId -> etiqueta de pista en el mapa
   statusCache: store.get('status', null),     // {time, data}
   status: new Map(),
   gps: null, gpsAcc: null, follow: false,
@@ -86,8 +88,10 @@ function initMap(data) {
       line.addTo(S.layers.pistes);
       if (el.name && el.len > 250) {
         const mid = el.c[Math.floor(el.c.length / 2)];
-        tappable(L.tooltip({ permanent: true, direction: 'center', className: 'piste-label', interactive: true })
-          .setLatLng(mid).setContent(`<span style="color:${COLORS[el.dif]}">${esc(el.name)}</span>`).addTo(S.layers.pistes), el);
+        const tt = L.tooltip({ permanent: true, direction: 'center', className: 'piste-label', interactive: true })
+          .setLatLng(mid).setContent(pisteLabel(el)).addTo(S.layers.pistes);
+        tappable(tt, el);
+        S.labels.set(el.id, tt);
       }
     } else {
       L.polyline(el.c, { renderer, weight: 6, color: '#fff', opacity: 0.9, interactive: false }).addTo(S.layers.lifts);
@@ -139,6 +143,55 @@ function setManual(el, value) {
   toast(value ? `${el.name || 'Pista'}: marcado ${value === 'closed' ? 'CERRADO' : 'ABIERTO'} a mano` : `${el.name || 'Pista'}: vuelve al estado oficial`);
 }
 
+// ---------------------------------------------------------------- estrellas
+// La nota es de la pista entera (por nombre), no del tramo. Las pistas sin nombre se puntúan por tramo.
+function rateKey(el) { return el.name ? 'n:' + norm(el.name) : el.id; }
+function ratingOf(el) { return el.kind === 'piste' ? (S.ratings[rateKey(el)] || 0) : 0; }
+function starsHtml(n) { return n ? `<span class="stars" role="img" aria-label="${n} de 5 estrellas">${'★'.repeat(n)}<i>${'★'.repeat(5 - n)}</i></span>` : ''; }
+function pisteLabel(el) {
+  const n = ratingOf(el);
+  return `<span style="color:${COLORS[el.dif]}">${esc(el.name)}</span>${n ? `<span class="lab-stars">★${n}</span>` : ''}`;
+}
+function setRating(el, n) {
+  const k = rateKey(el);
+  if (n) S.ratings[k] = n; else delete S.ratings[k];
+  store.set('ratings', S.ratings);
+  for (const e of S.graph.elements) if (e.kind === 'piste' && rateKey(e) === k && S.labels.has(e.id)) S.labels.get(e.id).setContent(pisteLabel(e));
+  if (S.dest) recompute(); else renderFavs();
+  search(document.getElementById('search').value);
+}
+function rateButtons(el) {
+  const n = ratingOf(el);
+  return [1, 2, 3, 4, 5].map(i => `<button data-star="${i}" class="${i <= n ? 'on' : ''}" aria-label="${i} ${i > 1 ? 'estrellas' : 'estrella'}" aria-pressed="${i === n}">★</button>`).join('');
+}
+function bindStars(box, el) {
+  box.innerHTML = rateButtons(el);
+  box.querySelectorAll('button').forEach(b => b.addEventListener('click', ev => {
+    ev.stopPropagation();
+    const n = +b.dataset.star;
+    setRating(el, n === ratingOf(el) ? 0 : n); // tocar la misma estrella quita la nota
+    bindStars(box, el);
+  }));
+}
+// Tramo por el que empieza una pista: el que no es continuación de otro (si hay varios, el más largo)
+function headOf(els) {
+  const heads = els.filter(e => !els.some(o => o !== e && o.nd[o.nd.length - 1] === e.nd[0]));
+  return (heads.length ? heads : els).reduce((a, b) => (b.len > a.len ? b : a));
+}
+function renderFavs() {
+  const box = document.getElementById('favBox');
+  if (S.dest || document.getElementById('search').value.trim()) { box.innerHTML = ''; return; }
+  const groups = new Map();
+  for (const el of S.graph.elements) if (ratingOf(el)) { const k = rateKey(el); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(el); }
+  box.innerHTML = '<h3>Pistas puntuadas</h3>' + (groups.size ? '' : '<p class="muted">Aún no hay ninguna. Toca una pista en el mapa y ponle de 1 a 5 estrellas.</p>');
+  [...groups.values()].map(headOf)
+    .sort((a, b) => ratingOf(b) - ratingOf(a) || (a.name || '').localeCompare(b.name || ''))
+    .forEach(el => {
+      const label = el.name || 'pista ' + DIF_LABEL[el.dif];
+      box.appendChild(item(el.dif, '', el.name || 'Pista sin nombre', starsHtml(ratingOf(el)) + (el.sec ? ' · ' + esc(el.sec) : ''), statusBadge(el), () => goTo({ kind: 'piste', el, label })));
+    });
+}
+
 function poiMarker(p) {
   const m = L.marker([p.lat, p.lon], { icon: L.divIcon({ className: '', html: `<div class="poi-icon ${p.t}">${POI_ICON[p.t]}</div>`, iconSize: [26, 26] }) });
   m.on('click', () => {
@@ -168,6 +221,7 @@ function elementPopup(el, latlng) {
     : `Tramo de pista ${DIF_LABEL[el.dif] || ''}${el.len ? ' · ' + fmtLen(el.len) : ''}${el.difOfficial ? `<br>En el plano oficial la pista es ${DIF_LABEL[el.difOfficial]}` : ''}`;
   const html = `<div class="popup-title">${esc(el.name || 'Pista sin nombre')}</div><div class="muted">${sub}</div>
     <div style="margin-top:4px">${statusBadge(el)}</div>
+    ${el.kind === 'piste' ? '<div class="rate" role="group" aria-label="Puntuar la pista"></div>' : ''}
     <div class="popup-actions">
       <button data-a="go">Ir aquí</button>
       <button class="light" data-a="from">Salir desde aquí</button>
@@ -181,6 +235,8 @@ function elementPopup(el, latlng) {
     toggle: () => setManual(el, isClosed(el) ? 'opened' : 'closed'),
     reset: () => setManual(el, null),
   });
+  const rate = pop.getElement() && pop.getElement().querySelector('.rate');
+  if (rate) bindStars(rate, el);
 }
 
 function pointPopup(latlng) {
@@ -289,8 +345,13 @@ function renderStatusList() {
       actions = closedNow ? '<button class="act mark-open" data-a="open">Abrir</button>' : '<button class="act mark-closed" data-a="close">Cerrar</button>';
       if (man) actions += '<button class="act reset" data-a="reset">Oficial</button>';
     }
-    const r = item(ic, kind === 'lift' ? '⇧' : '', it.title, (kind === 'lift' ? 'Remonte' : 'Pista') + (els.length ? ' · tocar para verlo en el mapa' : ''), badge + actions,
-      els.length ? () => { collapseSheet(); S.map.fitBounds(L.latLngBounds(els.flatMap(e => e.c)), { padding: [40, 40], maxZoom: 16 }); } : null);
+    const r = item(ic, kind === 'lift' ? '⇧' : '', it.title, (kind === 'lift' ? 'Remonte' : 'Pista') + (els.length ? (ratingOf(els[0]) ? ' ' + starsHtml(ratingOf(els[0])) : ' · tocar para verlo en el mapa') : ''), badge + actions,
+      els.length ? () => {
+        collapseSheet();
+        S.map.fitBounds(L.latLngBounds(els.flatMap(e => e.c)), { padding: [40, 40], maxZoom: 16, animate: false });
+        const main = els.reduce((a, b) => (b.len > a.len ? b : a));
+        elementPopup(main, L.latLng(main.c[Math.floor(main.c.length / 2)]));
+      } : null);
     if (!els.length) r.querySelector('.t2').textContent += ' · no localizada en el mapa';
     r.querySelectorAll('button.act').forEach(b => b.addEventListener('click', ev => {
       ev.stopPropagation();
@@ -421,6 +482,7 @@ function goTo(dest) {
 function recompute(fit) {
   S.layers.route && S.layers.route.clearLayers();
   const box = document.getElementById('routeBox');
+  renderFavs();
   if (!S.dest) { box.innerHTML = ''; return; }
   const dest = S.dest;
   if (!originPos()) { box.innerHTML = '<div class="warnbox">Esperando tu posición GPS. También puedes mantener pulsado el mapa y elegir «Salir desde aquí».</div>'; return; }
@@ -483,7 +545,7 @@ function stepsHtml(r, dest) {
       out.push(`<li><span class="ic lift">${s.down ? '⇩' : '⇧'}</span><span class="txt">${s.down ? 'Baja' : 'Sube'} en <b>${esc(el.name)}</b> ${statusBadge(el)}<small>${el.info.label} · ~${Math.max(1, ride)} min de trayecto${el.h ? ' · cierra ' + el.h[1] : ''}</small></span></li>`);
     } else if (s.kind === 'piste') {
       const el = s.el;
-      out.push(`<li><span class="ic ${el.dif}"></span><span class="txt">Baja por <b>${el.name ? esc(el.name) : 'pista ' + DIF_LABEL[el.dif]}</b>${el.name ? ' (' + DIF_LABEL[el.dif] + ')' : ''}<small>${fmtLen(s.len)} · ~${fmtMin(s.t)}</small></span></li>`);
+      out.push(`<li><span class="ic ${el.dif}"></span><span class="txt">Baja por <b>${el.name ? esc(el.name) : 'pista ' + DIF_LABEL[el.dif]}</b>${el.name ? ' (' + DIF_LABEL[el.dif] + ')' : ''} ${starsHtml(ratingOf(el))}<small>${fmtLen(s.len)} · ~${fmtMin(s.t)}</small></span></li>`);
     } else {
       out.push(`<li><span class="ic walk">⋯</span><span class="txt">Enlace / a pie<small>${fmtLen(s.len)}</small></span></li>`);
     }
@@ -546,6 +608,7 @@ function renderServices() {
 // ---------------------------------------------------------------- búsqueda
 function search(q) {
   const box = document.getElementById('searchResults');
+  renderFavs();
   q = norm(q);
   if (!q) { box.innerHTML = ''; return; }
   const res = [];
@@ -567,7 +630,7 @@ function search(q) {
   box.innerHTML = '';
   for (const r of res.slice(0, 30)) {
     if (r.kind === 'lift') box.appendChild(item('lift', '⇧', r.el.name, r.el.info.label, `<span class="badge ${effStatus(r.el)}">${STATUS_LABEL[effStatus(r.el)]}</span>`, () => goTo({ kind: 'lift', el: r.el, label: r.el.name })));
-    else if (r.kind === 'piste') box.appendChild(item(r.el.dif, '', r.el.name, 'Pista ' + DIF_LABEL[r.el.dif] + (r.el.sec ? ' · ' + r.el.sec : ''), `<span class="badge ${effStatus(r.el)}">${STATUS_LABEL[effStatus(r.el)]}</span>`, () => goTo({ kind: 'piste', el: r.el, label: r.el.name })));
+    else if (r.kind === 'piste') box.appendChild(item(r.el.dif, '', r.el.name, 'Pista ' + DIF_LABEL[r.el.dif] + (r.el.sec ? ' · ' + r.el.sec : '') + ' ' + starsHtml(ratingOf(r.el)), `<span class="badge ${effStatus(r.el)}">${STATUS_LABEL[effStatus(r.el)]}</span>`, () => goTo({ kind: 'piste', el: r.el, label: r.el.name })));
     else box.appendChild(item(r.p.t, POI_ICON[r.p.t], r.p.n, POI_LABEL[r.p.t], '', () => goTo({ kind: 'poi', poi: r.p, label: r.p.n })));
   }
   if (!res.length) box.innerHTML = '<p class="muted">Nada encontrado.</p>';
@@ -615,6 +678,7 @@ function showTab(t) {
   document.querySelectorAll('.tab').forEach(d => d.classList.toggle('hidden', d.id !== 'tab-' + t));
   if (t === 'services') renderServices();
   if (t === 'status') renderStatusList();
+  if (t === 'go') renderFavs();
 }
 function expandSheet() { document.getElementById('sheet').classList.remove('collapsed'); document.body.classList.add('sheet-open'); }
 function collapseSheet() { document.getElementById('sheet').classList.add('collapsed'); document.body.classList.remove('sheet-open'); }

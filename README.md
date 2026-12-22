@@ -25,6 +25,7 @@ App web para el móvil que funciona sin conexión. Te sitúa en el mapa de Grand
 - **Estado**: lista oficial de abiertos y cerrados por sector. El indicador de arriba muestra la hora de los datos; tócalo para actualizar (solo en el móvil con datos o con wifi).
 - **Mantener pulsado el mapa**: salir desde ese punto, ir allí o guardarlo (coche, hotel, punto de encuentro).
 - **Tocar una pista o un remonte**: ver su información, ir allí o marcarlo a mano como cerrado o abierto si veis que el dato oficial no cuadra.
+- **Puntuar pistas**: toca una pista en el mapa (o su fila en **Estado**) y ponle de 1 a 5 estrellas; tocar la misma estrella quita la nota. Las pistas puntuadas salen en **Ir a**, ordenadas de más a menos estrellas. Las notas se guardan solo en ese móvil y se pierden si se borran los datos de la app.
 
 ## De dónde salen los datos
 
